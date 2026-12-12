@@ -31,6 +31,9 @@ button.ghost{background:transparent;color:var(--accent);border:1px solid var(--l
 @keyframes sp{to{transform:rotate(360deg)}}
 h2{font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:22px 0 8px}
 h2 .cnt{font-weight:600;letter-spacing:0;text-transform:none}
+h2.fc{color:#7a4fd0}
+.secsub{color:var(--muted);font-size:13px;margin:-4px 0 8px}
+ul.fc{border-left:4px solid #7a4fd0}
 ul{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:10px}
 li{display:flex;gap:12px;padding:12px 14px;border-top:1px solid var(--line)}
 li:first-child{border-top:0}
@@ -96,8 +99,9 @@ button.day.sel{background:var(--ok);color:#fff;border-color:var(--ok)}
 <script>
 (function(){
 const API="https://juyvkiovuwlpiuihyrqs.supabase.co/functions/v1/brief-checklist";
-const SECTIONS=[["needs","Needs you today",true],["followups","Today's follow-ups",false],["bills","Bills and alerts",false]];
-const SECNAME={needs:"Needs you",followups:"Follow-up",bills:"Bills"};
+const SECTIONS=[["needs","Needs you today",true],["commitments","Fieldy commitments",false],["followups","Today's follow-ups",false],["bills","Bills and alerts",false]];
+const SECNAME={needs:"Needs you",commitments:"Fieldy commitment",followups:"Follow-up",bills:"Bills"};
+const SECSUB={commitments:"Things you said you would do, from your Fieldy conversations. Open ones carry over until you check them off."};
 const h=new URLSearchParams(location.hash.slice(1));
 let token=h.get("t");
 if(token){try{localStorage.setItem("bc_token",token)}catch(e){}}else{try{token=localStorage.getItem("bc_token")}catch(e){}}
@@ -166,8 +170,9 @@ function render(){
   for(const k of Object.keys(pending)) if(!ids.has(k)||pending[k]!==false) delete pending[k];
   for(const [sec,name,numbered] of SECTIONS){
     const items=data.items.filter(i=>i.section===sec&&!i.done).sort((a,b)=>a.position-b.position);
-    const h2=el("h2",null,name+" ");h2.appendChild(el("span","cnt","("+items.length+")"));main.appendChild(h2);
-    const ul=el("ul");
+    const h2=el("h2",sec==="commitments"?"fc":null,name+" ");h2.appendChild(el("span","cnt","("+items.length+")"));main.appendChild(h2);
+    if(SECSUB[sec])main.appendChild(el("div","secsub",SECSUB[sec]));
+    const ul=el("ul",sec==="commitments"?"fc":null);
     if(!items.length){ul.appendChild(el("li","empty","All clear here."))}
     items.forEach((it,idx)=>{
       const li=el("li");
