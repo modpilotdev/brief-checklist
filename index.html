@@ -34,6 +34,7 @@ h2 .cnt{font-weight:600;letter-spacing:0;text-transform:none}
 h2.fc{color:#7a4fd0}
 .secsub{color:var(--muted);font-size:13px;margin:-4px 0 8px}
 ul.fc{border-left:4px solid #7a4fd0}
+.ftag{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:9px;background:#efe7fb;color:#7a4fd0;font-size:11.5px;font-weight:700;letter-spacing:.02em;vertical-align:2px}
 ul{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:10px}
 li{display:flex;gap:12px;padding:12px 14px;border-top:1px solid var(--line)}
 li:first-child{border-top:0}
@@ -101,7 +102,8 @@ button.day.sel{background:var(--ok);color:#fff;border-color:var(--ok)}
 const API="https://juyvkiovuwlpiuihyrqs.supabase.co/functions/v1/brief-checklist";
 const SECTIONS=[["needs","Needs you today",true],["commitments","Fieldy commitments",false],["followups","Today's follow-ups",false],["bills","Bills and alerts",false]];
 const SECNAME={needs:"Needs you",commitments:"Fieldy commitment",followups:"Follow-up",bills:"Bills"};
-const SECSUB={commitments:"Things you said you would do, from your Fieldy conversations. Open ones carry over until you check them off."};
+function isFC(it){return /^fc-/i.test(it.item_key||"")}
+const SECSUB={commitments:"Things you said you would do, from your Fieldy conversations. Open ones carry over until you check them off. Urgent or soon-due ones move up to Needs you today, tagged Fieldy."};
 const h=new URLSearchParams(location.hash.slice(1));
 let token=h.get("t");
 if(token){try{localStorage.setItem("bc_token",token)}catch(e){}}else{try{token=localStorage.getItem("bc_token")}catch(e){}}
@@ -184,7 +186,7 @@ function render(){
       li.appendChild(cb);
       if(numbered)li.appendChild(el("span","num",(idx+1)+"."));
       const body=el("label","body");body.htmlFor=cb.id;
-      body.appendChild(el("div","lbl",it.label));
+      {const lb=el("div","lbl",it.label);if(sec!=="commitments"&&isFC(it))lb.appendChild(el("span","ftag","Fieldy"));body.appendChild(lb);}
       if(it.detail)body.appendChild(el("div","det",it.detail));
       const l=linkEl(it);if(l)body.appendChild(l);
       const hint=el("div","det ck","Checked, not submitted yet (saved)");hint.hidden=!on;body.appendChild(hint);
@@ -328,7 +330,7 @@ function showDay(ds){
   const ul=el("ul");
   for(const it of items){
     const li=el("li");const body=el("div","body");
-    const l=el("div","lbl",it.label);l.appendChild(el("span","sec",SECNAME[it.section]||it.section));body.appendChild(l);
+    const l=el("div","lbl",it.label);l.appendChild(el("span","sec",isFC(it)?SECNAME.commitments:(SECNAME[it.section]||it.section)));body.appendChild(l);
     if(it.detail)body.appendChild(el("div","det",it.detail));
     body.appendChild(el("div","det","Checked off "+fmtTime(it.done_at)+" CT"+(it.brief_date!==ds?" (from the "+fmtDay(it.brief_date)+" list)":"")));
     li.appendChild(body);ul.appendChild(li);
