@@ -78,6 +78,14 @@ button.day.sel{background:var(--ok);color:#fff;border-color:var(--ok)}
 .mv button:disabled{opacity:.3;cursor:default}
 .mv svg{width:16px;height:16px;display:block;pointer-events:none}
 @media (min-width:641px){.mv{grid-template-columns:repeat(4,30px)}}
+/* undo */
+button.undo{padding:8px 12px;font-size:15px;white-space:nowrap}
+button.undo:not(:disabled){border-color:var(--accent)}
+.movenote{font-size:13px;color:var(--muted);margin-top:4px;min-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.movenote b{color:var(--fg);font-weight:600}
+li.moved{animation:mvfl 1.6s ease-out}
+@keyframes mvfl{0%{background:color-mix(in srgb,var(--accent) 26%,transparent)}100%{background:transparent}}
+@media (max-width:480px){button.undo{padding:7px 9px;font-size:14px}.hrow{gap:6px;flex-wrap:nowrap}h1{font-size:16px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#submit{padding:8px 12px}}
 @media (max-width:480px){li{gap:9px;padding:11px 10px}.mv{grid-template-columns:repeat(2,32px);gap:4px;margin-left:0}.mv button{width:32px;height:32px}}
 @media (max-width:480px){h1{font-size:19px}.day{min-height:34px;font-size:13px}}
 </style>
@@ -85,7 +93,8 @@ button.day.sel{background:var(--ok);color:#fff;border-color:var(--ok)}
 <body>
 <div class="wrap">
 <header>
-  <div class="hrow"><h1 id="title">Daily Brief</h1><button id="submit" disabled>Submit</button></div>
+  <div class="hrow"><h1 id="title">Daily Brief</h1><button id="undo" class="ghost undo" disabled title="Undo the last sort move" aria-label="Undo the last sort move">&#8630; Undo</button><button id="submit" disabled>Submit</button></div>
+  <div id="moveNote" class="movenote" aria-live="polite"></div>
   <nav class="tabs"><a id="tabToday" href="#">Today</a><a id="tabHist" href="#">History</a></nav>
   <div id="status" class="status">Loading...</div>
   <div id="banner" class="banner" hidden></div>
@@ -163,7 +172,7 @@ function applyView(){
   const v=view();
   $("todayView").hidden=v!=="today";$("histView").hidden=v!=="history";
   $("tabToday").classList.toggle("on",v==="today");$("tabHist").classList.toggle("on",v==="history");
-  btn.hidden=v!=="today";
+  btn.hidden=v!=="today";undoBtn.hidden=v!=="today";moveNote.hidden=v!=="today";
   if(v==="history"){$("title").textContent="History";document.title="Daily Brief, History";$("banner").hidden=true;$("refresh").hidden=true;loadHistory()}
   else if(data){render();setStatus(lastLine());if(refreshing)$("refresh").hidden=false}
   else load();
@@ -203,6 +212,74 @@ let mvBusy=0, mvChain=Promise.resolve(), mvSnap=null;
 const mvTimers={}, mvDirty={};
 function mvWaiting(){return Object.keys(mvTimers).length>0||Object.keys(mvDirty).length>0}
 function mvPending(){return mvBusy>0||Object.keys(mvTimers).length>0||Object.keys(mvDirty).length>0}
+/* ---------- undo for sort moves ---------- */
+const UNDO_KEY="bc_sort_undo", UNDO_MAX=50;
+const MVWORD={top:"to top",up:"up",down:"down",bottom:"to bottom"};
+let undoStack=[], undoDate=null, flashId=null, flashTimer=null;
+const undoBtn=$("undo"), moveNote=$("moveNote");
+function loadUndo(date){
+  undoDate=date;undoStack=[];
+  try{const s=JSON.parse(localStorage.getItem(UNDO_KEY)||"null");if(s&&s.date===date&&Array.isArray(s.steps))undoStack=s.steps.filter(x=>x&&x.section&&Array.isArray(x.prevOrderedIds)).slice(-UNDO_MAX)}catch(e){}
+  updateUndo();
+}
+function saveUndo(){try{localStorage.setItem(UNDO_KEY,JSON.stringify({date:undoDate,steps:undoStack}))}catch(e){}}
+function shortLbl(t){t=String(t||"");return t.length>48?t.slice(0,46).trim()+"...":t}
+function updateUndo(){
+  const steps=undoStack.filter(x=>x.date===undoDate);
+  undoBtn.disabled=!steps.length;
+  undoBtn.innerHTML="&#8630; Undo"+(steps.length?" ("+steps.length+")":"");
+  const last=steps[steps.length-1];
+  undoBtn.title=last?"Undo: Moved \""+shortLbl(last.movedLabel)+"\" "+MVWORD[last.action]:"Nothing to undo";
+}
+function setMoveNote(prefix,step){
+  moveNote.innerHTML="";
+  if(!step)return;
+  moveNote.appendChild(document.createTextNode(prefix));
+  moveNote.appendChild(el("b",null,'"'+shortLbl(step.movedLabel)+'"'));
+  moveNote.appendChild(document.createTextNode(" "+MVWORD[step.action]));
+  const n=undoStack.length;moveNote.appendChild(document.createTextNode(n?" · "+n+" step"+(n>1?"s":"")+" to undo":""));
+}
+function flashItem(id,scroll){
+  flashId=id;clearTimeout(flashTimer);
+  document.querySelectorAll("li.moved").forEach(x=>x.classList.remove("moved"));
+  const row=document.querySelector('#main li[data-row="'+id+'"]');
+  if(row){
+    row.classList.remove("moved");void row.offsetWidth;row.classList.add("moved");
+    if(scroll){
+      const r=row.getBoundingClientRect(), top=document.querySelector("header").getBoundingClientRect().bottom;
+      if(r.top<top+4||r.bottom>window.innerHeight-4)row.scrollIntoView({block:"center",behavior:"smooth"});
+    }
+  }
+  flashTimer=setTimeout(()=>{flashId=null;document.querySelectorAll("li.moved").forEach(x=>x.classList.remove("moved"))},1700);
+}
+function undoMove(){
+  if(!data||!undoStack.length)return;
+  const step=undoStack.pop();saveUndo();updateUndo();
+  if(step.date!==data.date){updateUndo();return}
+  const sec=step.section, cur=openIn(sec);
+  const curIds=new Set(cur.map(x=>x.id));
+  const prev=step.prevOrderedIds.filter(id=>curIds.has(id));
+  const prevSet=new Set(prev);
+  // Items that were not on the list when the step was saved (added since) keep their current slot.
+  const byId=new Map(cur.map(x=>[x.id,x]));
+  let k=0;
+  const target=cur.map(x=>prevSet.has(x.id)?byId.get(prev[k++]):x);
+  if(cur.length){
+    const base=Math.min(...cur.map(x=>x.position));
+    target.forEach((x,i)=>{x.position=base+i});
+  }
+  if(!mvPending())mvSnap=null;
+  render();
+  const moved=data.items.find(x=>x.id===step.movedId);
+  if(moved&&!moved.done&&moved.section===sec)flashItem(step.movedId,true);
+  setMoveNote("Undid: Moved ",step);
+  mvDirty[sec]=true;
+  clearTimeout(mvTimers[sec]);
+  mvTimers[sec]=setTimeout(()=>{delete mvTimers[sec];queueSave(sec)},350);
+}
+undoBtn.addEventListener("click",undoMove);
+
+function it0(x){return x?x.label:""}
 function moveItem(sec,id,kind){
   if(!data)return;
   const list=openIn(sec), i=list.findIndex(x=>x.id===id);
@@ -210,11 +287,15 @@ function moveItem(sec,id,kind){
   let j=i;
   if(kind==="up")j=i-1; else if(kind==="down")j=i+1; else if(kind==="top")j=0; else if(kind==="bottom")j=list.length-1;
   if(j===i||j<0||j>=list.length)return;
+  if(undoDate!==data.date)loadUndo(data.date);
+  const step={date:data.date,section:sec,prevOrderedIds:list.map(x=>x.id),movedId:id,movedLabel:it0(list[i]),action:kind};
+  undoStack.push(step);if(undoStack.length>UNDO_MAX)undoStack=undoStack.slice(-UNDO_MAX);saveUndo();
   if(!mvPending())mvSnap=data.items.map(x=>[x,x.position]);
   const [it]=list.splice(i,1);list.splice(j,0,it);
   const base=Math.min(...list.map(x=>x.position));
   list.forEach((x,k)=>{x.position=base+k});
   render();
+  updateUndo();setMoveNote("Moved ",step);flashItem(id,false);
   // keep keyboard focus on the same button of the moved item
   const nb=document.querySelector('.mv button[data-id="'+id+'"][data-mv="'+kind+'"]');
   if(nb){if(nb.disabled){const alt=nb.parentNode.querySelector("button:not(:disabled)");if(alt)alt.focus()}else nb.focus({preventScroll:true})}
@@ -276,6 +357,8 @@ function render(){
       const cb=el("input");cb.type="checkbox";cb.id="i_"+it.id;cb.checked=on;
       if(on)li.classList.add("pending");
       if(seenIds&&!seenIds.has(it.id))li.classList.add("new");
+      if(flashId===it.id)li.classList.add("moved");
+      li.dataset.row=it.id;
       cb.addEventListener("change",()=>{li.classList.toggle("pending",cb.checked);syncTick(it,cb.checked);hint.hidden=!cb.checked;btn.disabled=!dirty();countLine()});
       li.appendChild(cb);
       if(numbered)li.appendChild(el("span","num",(idx+1)+"."));
@@ -326,7 +409,7 @@ async function load(){
     const changed=!data||data.date!==j.date;
     if(changed)seenIds=null;
     const newSet=refreshing&&(j.version!==baseVersion||changed);
-    data=j;if(changed)restore(data.date);resync();render();
+    data=j;if(changed)restore(data.date);if(undoDate!==data.date)loadUndo(data.date);resync();render();
     if(newSet)stopRefresh("Fresh list loaded at "+fmtTime(new Date().toISOString())+" CT","ok");
     else if(!refreshing)setStatus(lastLine());
   }catch(e){setStatus(e.auth?"Access key not accepted. Use the link Suzie sent.":"Couldn't load the brief ("+e.message+"). Reload to try again.","err")}
