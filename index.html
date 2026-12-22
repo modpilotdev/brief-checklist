@@ -96,6 +96,21 @@ button.nedit:hover,button.nedit:focus-visible{opacity:1;background:color-mix(in 
 .noterow button.del{margin-left:auto;background:transparent;color:var(--warn);border:1px solid color-mix(in srgb,var(--warn) 45%,transparent)}
 .noteerr{margin-top:5px;font-size:13px;color:var(--warn)}
 @media (max-width:480px){button.nb{width:32px;height:26px}}
+/* AI command button */
+button.aib{height:26px;padding:0 7px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--muted);opacity:.75;display:flex;align-items:center;gap:3px;font-size:12px;font-weight:700;letter-spacing:.02em;line-height:1;touch-action:manipulation}
+button.aib:hover,button.aib:focus-visible,button.aib.on{opacity:1;color:var(--accent);border-color:var(--line)}
+button.aib svg{width:12px;height:12px;display:block;pointer-events:none}
+.tools{display:flex;align-items:center;justify-content:flex-end;gap:2px}
+.aied{margin-top:6px;padding:8px 9px 9px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:8px;background:color-mix(in srgb,var(--accent) 5%,var(--card));cursor:default}
+.aihint{font-size:12.5px;color:var(--muted);margin-bottom:5px}
+.aiwarn{font-size:12.5px;color:var(--note-fg);background:var(--note-bg);border-radius:6px;padding:3px 7px;margin-bottom:5px;display:inline-block}
+.aied textarea{width:100%;min-height:58px;font:inherit;font-size:14.5px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);resize:vertical}
+.airow{display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap}
+.airow button{padding:6px 14px;font-size:14px;border-radius:7px}
+.aierr{margin-top:5px;font-size:13px;color:var(--warn)}
+.aistat{margin-top:5px;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere;cursor:default}
+.aistat.bad{color:var(--warn)}
+@media (max-width:480px){button.aib{height:26px;padding:0 6px}}
 /* undo */
 button.undo{padding:8px 12px;font-size:15px;white-space:nowrap}
 button.undo:not(:disabled){border-color:var(--accent)}
@@ -219,7 +234,7 @@ function moveBox(sec,it,idx,n){
     b.dataset.mv=kind;b.dataset.id=it.id;
     b.appendChild(mvIcon(kind));
     b.disabled=(kind==="top"||kind==="up")?idx===0:idx===n-1;
-    b.addEventListener("click",e=>{e.preventDefault();e.stopPropagation();moveItem(sec,it.id,kind)});
+    b.addEventListener("click",e=>{e.preventDefault();e.stopPropagation();moveItem(sec,it.id,kind,b)});
     box.appendChild(b);
   }
   return box;
@@ -301,7 +316,7 @@ async function saveNote(it,text,del){
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.error||("HTTP "+r.status));
     noteBusy--;
-    if(!notePending()&&!mvPending()&&data&&data.date===j.date){data={...data,items:j.items,version:j.version,batch:j.batch,last_submitted_at:j.last_submitted_at};resync();render()}
+    if(!notePending()&&!aiPending()&&!mvPending()&&data&&data.date===j.date){data={...data,items:j.items,version:j.version,batch:j.batch,last_submitted_at:j.last_submitted_at};resync();render()}
     else if(data&&data.date===j.date){data.version=j.version}
   }catch(e){
     noteBusy--;
@@ -314,6 +329,105 @@ async function saveNote(it,text,del){
 }
 // Esc cancels an open note editor even if focus moved to one of its buttons.
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&noteEdit&&!(e.target&&e.target.closest&&e.target.closest(".noteed"))){closeNoteEditor()}});
+
+/* ---------- AI command button (send a command about this item to Suzie) ---------- */
+const SPARK=["M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z","M19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z"];
+function sparkIcon(){
+  const svg=document.createElementNS(SVGNS,"svg");
+  svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("fill","currentColor");svg.setAttribute("aria-hidden","true");
+  for(const d of SPARK){const p=document.createElementNS(SVGNS,"path");p.setAttribute("d",d);svg.appendChild(p)}
+  return svg;
+}
+// aiEdit: {id, text, error, sending} while an inline command box is open.
+let aiEdit=null;
+function aiPending(){return !!aiEdit}
+function noteDirtyHere(id){
+  if(!noteEdit||noteEdit.id!==id)return false;
+  const it=data&&data.items.find(x=>x.id===id);
+  return noteEdit.text.replace(/\r\n/g,"\n").trim()!==((it&&it.item_note)||"");
+}
+function focusAi(){
+  const ta=document.querySelector('.aied textarea');
+  if(ta){ta.focus({preventScroll:true});ta.setSelectionRange(ta.value.length,ta.value.length);const r=ta.getBoundingClientRect();if(r.bottom>window.innerHeight-4)ta.scrollIntoView({block:"center",behavior:"smooth"})}
+}
+function openAiEditor(it){
+  if(aiEdit&&aiEdit.id===it.id){focusAi();return}
+  if(aiEdit&&aiEdit.sending)return;
+  aiEdit={id:it.id,text:"",error:null,sending:false};
+  render();focusAi();
+}
+function closeAiEditor(){const id=aiEdit&&aiEdit.id;if(aiEdit&&aiEdit.sending)return;aiEdit=null;render();const b=id&&document.querySelector('[data-ai-btn="'+id+'"]');if(b)b.focus({preventScroll:true})}
+function aiBtn(it){
+  const b=el("button","aib");b.type="button";b.title="Send command to Suzie";b.setAttribute("aria-label","Send command to Suzie");b.dataset.aiBtn=it.id;
+  if(aiEdit&&aiEdit.id===it.id)b.classList.add("on");
+  b.appendChild(sparkIcon());b.appendChild(el("span",null,"AI"));
+  b.addEventListener("click",e=>{e.preventDefault();e.stopPropagation();openAiEditor(it)});
+  return b;
+}
+function snipAi(t){t=String(t||"").replace(/\s+/g," ").trim();return t.length>60?t.slice(0,58).trim()+"...":t}
+function aiStatusLine(it){
+  const c=it.last_ai_command;
+  if(!c)return null;
+  const ok=c.status!=="failed";
+  const d=el("div","aistat"+(ok?"":" bad"),(ok?"Sent to Suzie · ":"Last command didn't reach Suzie · ")+fmtTime(c.created_at)+': "'+snipAi(c.command)+'"');
+  d.addEventListener("click",e=>e.preventDefault());
+  return d;
+}
+function aiBlock(it,body){
+  if(aiEdit&&aiEdit.id===it.id){
+    const ed=el("div","aied");
+    ed.addEventListener("click",e=>e.preventDefault());
+    ed.appendChild(el("div","aihint","Ask Suzie about this item (includes your note)"));
+    if(noteDirtyHere(it.id))ed.appendChild(el("div","aiwarn","Save your note first so Suzie sees it."));
+    const ta=el("textarea");ta.value=aiEdit.text;ta.placeholder="e.g. Add to VL3 configurator and draft 3 quotes";ta.setAttribute("aria-label","Command for Suzie");ta.maxLength=2000;
+    ta.disabled=!!aiEdit.sending;
+    ta.addEventListener("input",()=>{aiEdit.text=ta.value;snd.disabled=aiEdit.sending||!ta.value.trim()});
+    ta.addEventListener("click",e=>e.preventDefault());
+    ed.appendChild(ta);
+    const row=el("div","airow");
+    const snd=el("button",null,aiEdit.sending?"Sending...":"Send");snd.type="button";snd.disabled=!!aiEdit.sending||!aiEdit.text.trim();
+    snd.addEventListener("click",()=>sendAi(it));
+    const cn=el("button","ghost","Cancel");cn.type="button";cn.disabled=!!aiEdit.sending;cn.addEventListener("click",closeAiEditor);
+    row.appendChild(snd);row.appendChild(cn);ed.appendChild(row);
+    if(aiEdit.error)ed.appendChild(el("div","aierr",aiEdit.error));
+    ta.addEventListener("keydown",e=>{
+      if(e.key==="Escape"){e.preventDefault();closeAiEditor()}
+      else if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();if(!snd.disabled)sendAi(it)}
+    });
+    body.appendChild(ed);
+  }
+  const st=aiStatusLine(it);if(st)body.appendChild(st);
+}
+async function sendAi(it){
+  if(!aiEdit||aiEdit.id!==it.id||aiEdit.sending)return;
+  const cmd=aiEdit.text.replace(/\r\n/g,"\n").trim();
+  if(!cmd)return;
+  aiEdit.sending=true;aiEdit.error=null;render();
+  try{
+    const r=await fetch(API,{method:"POST",cache:"no-store",headers:{"x-brief-token":token,"content-type":"application/json"},
+      body:JSON.stringify({action:"send_ai_command",brief_date:data.date,item_id:it.id,item_key:it.item_key||null,command:cmd})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.ok)throw new Error(j.error||("HTTP "+r.status));
+    const cur=data.items.find(x=>x.id===it.id)||it;
+    cur.last_ai_command={id:j.command_id,command:cmd,status:j.status||"sent",created_at:j.created_at||new Date().toISOString()};
+    aiEdit=null;render();
+    const b=document.querySelector('[data-ai-btn="'+it.id+'"]');if(b)b.focus({preventScroll:true});
+  }catch(e){
+    if(aiEdit){aiEdit.sending=false;const m=String(e.message||"");aiEdit.error=(/^Couldn't/.test(m)?m:"Couldn't send to Suzie ("+m+")")+". Your command is still here, try Send again."}
+    render();focusAi();
+  }
+}
+// Esc cancels an open AI box even if focus moved to one of its buttons.
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&aiEdit&&!(e.target&&e.target.closest&&e.target.closest(".aied"))){closeAiEditor()}});
+// Keep the "save your note first" reminder in sync while Eric types in the note editor.
+document.addEventListener("input",e=>{
+  if(!aiEdit||!noteEdit||noteEdit.id!==aiEdit.id)return;
+  if(!(e.target&&e.target.closest&&e.target.closest(".noteed")))return;
+  const ed=document.querySelector(".aied");if(!ed)return;
+  const w=ed.querySelector(".aiwarn"), need=noteDirtyHere(aiEdit.id);
+  if(need&&!w){const n=el("div","aiwarn","Save your note first so Suzie sees it.");ed.insertBefore(n,ed.querySelector("textarea"))}
+  else if(!need&&w)w.remove();
+});
 
 /* ---------- undo for sort moves ---------- */
 const UNDO_KEY="bc_sort_undo", UNDO_MAX=50;
@@ -383,10 +497,23 @@ function undoMove(){
 undoBtn.addEventListener("click",undoMove);
 
 function it0(x){return x?x.label:""}
-function moveItem(sec,id,kind){
+// Keep the clicked move button pinned under the cursor: scroll the page by however far the button moved.
+function anchorBtn(id,kind,beforeTop){
+  if(beforeTop==null)return;
+  const nb=document.querySelector('.mv button[data-id="'+id+'"][data-mv="'+kind+'"]');
+  if(!nb)return;
+  const delta=nb.getBoundingClientRect().top-beforeTop;
+  if(Math.abs(delta)>0.5){
+    const y=window.scrollY;
+    try{window.scrollBy({top:delta,left:0,behavior:"instant"})}catch(e){window.scrollTo(window.scrollX,y+delta)}
+    if(Math.abs(window.scrollY-y)<0.5&&Math.abs(delta)>0.5)window.scrollTo(window.scrollX,y+delta);
+  }
+}
+function moveItem(sec,id,kind,btn){
   if(!data)return;
   const list=openIn(sec), i=list.findIndex(x=>x.id===id);
   if(i<0)return;
+  const beforeTop=btn?btn.getBoundingClientRect().top:null;
   let j=i;
   if(kind==="up")j=i-1; else if(kind==="down")j=i+1; else if(kind==="top")j=0; else if(kind==="bottom")j=list.length-1;
   if(j===i||j<0||j>=list.length)return;
@@ -398,10 +525,11 @@ function moveItem(sec,id,kind){
   const base=Math.min(...list.map(x=>x.position));
   list.forEach((x,k)=>{x.position=base+k});
   render();
+  anchorBtn(id,kind,beforeTop);
   updateUndo();setMoveNote("Moved ",step);flashItem(id,false);
   // keep keyboard focus on the same button of the moved item
   const nb=document.querySelector('.mv button[data-id="'+id+'"][data-mv="'+kind+'"]');
-  if(nb){if(nb.disabled){const alt=nb.parentNode.querySelector("button:not(:disabled)");if(alt)alt.focus()}else nb.focus({preventScroll:true})}
+  if(nb){if(nb.disabled){const alt=nb.parentNode.querySelector("button:not(:disabled)");if(alt)alt.focus({preventScroll:true})}else nb.focus({preventScroll:true})}
   mvDirty[sec]=true;
   clearTimeout(mvTimers[sec]);
   mvTimers[sec]=setTimeout(()=>{delete mvTimers[sec];queueSave(sec)},350);
@@ -420,7 +548,7 @@ async function sendOrder(date,sec,ids){
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.error||("HTTP "+r.status));
     // Adopt the server copy only when nothing newer is waiting, so an in-flight save never undoes later taps.
-    if(mvBusy===1&&!mvWaiting()&&!notePending()&&data&&data.date===j.date){
+    if(mvBusy===1&&!mvWaiting()&&!notePending()&&!aiPending()&&data&&data.date===j.date){
       data={...data,items:j.items,version:j.version,batch:j.batch,last_submitted_at:j.last_submitted_at};
       resync();render();if(!refreshing)setStatus(lastLine());
     } else if(data&&data.date===j.date){data.version=j.version}
@@ -471,9 +599,13 @@ function render(){
       const l=linkEl(it);if(l)body.appendChild(l);
       const hint=el("div","det ck","Checked, not submitted yet (saved)");hint.hidden=!on;body.appendChild(hint);
       noteBlock(it,body);
+      aiBlock(it,body);
       li.appendChild(body);
       const side=el("div","side");
-      if(!it.item_note&&!(noteEdit&&noteEdit.id===it.id))side.appendChild(addNoteBtn(it));
+      {const tools=el("div","tools");
+       if(!it.item_note&&!(noteEdit&&noteEdit.id===it.id))tools.appendChild(addNoteBtn(it));
+       tools.appendChild(aiBtn(it));
+       side.appendChild(tools);}
       if(items.length>1)side.appendChild(moveBox(sec,it,idx,items.length));
       if(side.childNodes.length)li.appendChild(side);
       ul.appendChild(li);
@@ -513,7 +645,7 @@ async function load(){
   if(!token){setStatus("This link is missing its access key. Use the link Suzie sent.","err");return}
   try{
     const j=await fetchToday();
-    if((mvPending()||notePending())&&data)return;
+    if((mvPending()||notePending()||aiPending())&&data)return;
     const changed=!data||data.date!==j.date;
     if(changed)seenIds=null;
     const newSet=refreshing&&(j.version!==baseVersion||changed);
@@ -530,7 +662,7 @@ async function pollOnce(){
   if(!refreshing)return;
   try{
     const j=await fetchToday();
-    if(mvPending()||notePending()){pollTimer=setTimeout(pollOnce,FAST);return}
+    if(mvPending()||notePending()||aiPending()){pollTimer=setTimeout(pollOnce,FAST);return}
     if(j.version!==baseVersion||j.date!==data.date){
       if(j.date!==data.date)seenIds=null;
       data=j;restore(data.date);resync();render();
