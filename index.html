@@ -70,6 +70,15 @@ button.day.sel{background:var(--ok);color:#fff;border-color:var(--ok)}
 .legend{font-size:13px;color:var(--muted);margin-top:8px}
 .sec{display:inline-block;font-size:12px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 8px;margin-left:6px;vertical-align:1px}
 .notebox{margin-top:10px;padding:10px 12px;border-left:3px solid var(--accent);background:var(--card);border-radius:6px;font-size:14.5px;white-space:pre-wrap}
+/* manual priority sort buttons */
+.mv{display:grid;grid-template-columns:repeat(2,30px);gap:4px;flex:0 0 auto;align-self:center;margin-left:2px}
+.mv button{width:30px;height:30px;padding:0;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--muted);display:flex;align-items:center;justify-content:center;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.mv button:hover:not(:disabled){color:var(--accent);border-color:var(--accent)}
+.mv button:active:not(:disabled){background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.mv button:disabled{opacity:.3;cursor:default}
+.mv svg{width:16px;height:16px;display:block;pointer-events:none}
+@media (min-width:641px){.mv{grid-template-columns:repeat(4,30px)}}
+@media (max-width:480px){li{gap:9px;padding:11px 10px}.mv{grid-template-columns:repeat(2,32px);gap:4px;margin-left:0}.mv button{width:32px;height:32px}}
 @media (max-width:480px){h1{font-size:19px}.day{min-height:34px;font-size:13px}}
 </style>
 </head>
@@ -160,6 +169,91 @@ function applyView(){
   else load();
 }
 window.addEventListener("hashchange",applyView);
+/* ---------- manual priority order (Top / Up / Down / Bottom) ---------- */
+const SVGNS="http://www.w3.org/2000/svg";
+const MVICON={
+  top:["M4 4.5h12","M12 20V9.5","M7.5 14 12 9.5l4.5 4.5"],
+  up:["M12 19V5.5","M6 11.5l6-6 6 6"],
+  down:["M12 5v13.5","M6 12.5l6 6 6-6"],
+  bottom:["M4 19.5h12","M12 4v10.5","M7.5 10 12 14.5l4.5-4.5"]};
+const MVLABEL={top:"Move to top",up:"Move up",down:"Move down",bottom:"Move to bottom"};
+function mvIcon(kind){
+  const svg=document.createElementNS(SVGNS,"svg");
+  svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("fill","none");svg.setAttribute("stroke","currentColor");
+  svg.setAttribute("stroke-width","2.2");svg.setAttribute("stroke-linecap","round");svg.setAttribute("stroke-linejoin","round");svg.setAttribute("aria-hidden","true");
+  for(const d of MVICON[kind]){const p=document.createElementNS(SVGNS,"path");p.setAttribute("d",d);svg.appendChild(p)}
+  return svg;
+}
+function openIn(sec){return data.items.filter(i=>i.section===sec&&!i.done).sort((a,b)=>(a.position-b.position)||String(a.created_at||"").localeCompare(String(b.created_at||"")))}
+function moveBox(sec,it,idx,n){
+  const box=el("div","mv");
+  for(const kind of ["top","up","down","bottom"]){
+    const b=el("button");b.type="button";b.title=MVLABEL[kind];b.setAttribute("aria-label",MVLABEL[kind]);
+    b.dataset.mv=kind;b.dataset.id=it.id;
+    b.appendChild(mvIcon(kind));
+    b.disabled=(kind==="top"||kind==="up")?idx===0:idx===n-1;
+    b.addEventListener("click",e=>{e.preventDefault();e.stopPropagation();moveItem(sec,it.id,kind)});
+    box.appendChild(b);
+  }
+  return box;
+}
+// Saves are serialized (one request at a time, in tap order) and debounced per section, so rapid taps
+// send the latest order once. While anything is unsaved, background reloads do not redraw the list.
+let mvBusy=0, mvChain=Promise.resolve(), mvSnap=null;
+const mvTimers={}, mvDirty={};
+function mvWaiting(){return Object.keys(mvTimers).length>0||Object.keys(mvDirty).length>0}
+function mvPending(){return mvBusy>0||Object.keys(mvTimers).length>0||Object.keys(mvDirty).length>0}
+function moveItem(sec,id,kind){
+  if(!data)return;
+  const list=openIn(sec), i=list.findIndex(x=>x.id===id);
+  if(i<0)return;
+  let j=i;
+  if(kind==="up")j=i-1; else if(kind==="down")j=i+1; else if(kind==="top")j=0; else if(kind==="bottom")j=list.length-1;
+  if(j===i||j<0||j>=list.length)return;
+  if(!mvPending())mvSnap=data.items.map(x=>[x,x.position]);
+  const [it]=list.splice(i,1);list.splice(j,0,it);
+  const base=Math.min(...list.map(x=>x.position));
+  list.forEach((x,k)=>{x.position=base+k});
+  render();
+  // keep keyboard focus on the same button of the moved item
+  const nb=document.querySelector('.mv button[data-id="'+id+'"][data-mv="'+kind+'"]');
+  if(nb){if(nb.disabled){const alt=nb.parentNode.querySelector("button:not(:disabled)");if(alt)alt.focus()}else nb.focus({preventScroll:true})}
+  mvDirty[sec]=true;
+  clearTimeout(mvTimers[sec]);
+  mvTimers[sec]=setTimeout(()=>{delete mvTimers[sec];queueSave(sec)},350);
+}
+function queueSave(sec){
+  if(!mvDirty[sec])return;
+  delete mvDirty[sec];
+  const date=data.date, ids=openIn(sec).map(x=>x.id);
+  mvBusy++;
+  mvChain=mvChain.then(()=>sendOrder(date,sec,ids)).catch(()=>{}).then(()=>{mvBusy--;if(!mvPending())mvSnap=null});
+}
+async function sendOrder(date,sec,ids){
+  try{
+    const r=await fetch(API,{method:"POST",cache:"no-store",headers:{"x-brief-token":token,"content-type":"application/json"},
+      body:JSON.stringify({action:"reorder",brief_date:date,section:sec,ordered_ids:ids})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.error||("HTTP "+r.status));
+    // Adopt the server copy only when nothing newer is waiting, so an in-flight save never undoes later taps.
+    if(mvBusy===1&&!mvWaiting()&&data&&data.date===j.date){
+      data={...data,items:j.items,version:j.version,batch:j.batch,last_submitted_at:j.last_submitted_at};
+      resync();render();if(!refreshing)setStatus(lastLine());
+    } else if(data&&data.date===j.date){data.version=j.version}
+  }catch(e){
+    if(!mvWaiting()){
+      if(mvSnap){for(const [x,p] of mvSnap)x.position=p}
+      render();
+      setStatus("Couldn't save the new order ("+e.message+"). Put back the last saved order.","err");
+      mvSnap=null;
+    }
+  }
+}
+async function flushMoves(){
+  for(const sec of Object.keys(mvTimers)){clearTimeout(mvTimers[sec]);delete mvTimers[sec];queueSave(sec)}
+  await mvChain;
+}
+
 /* ---------- today ---------- */
 function render(){
   if(view()!=="today")return;
@@ -171,7 +265,7 @@ function render(){
   const ids=new Set(data.items.map(i=>i.id));
   for(const k of Object.keys(pending)) if(!ids.has(k)||pending[k]!==false) delete pending[k];
   for(const [sec,name,numbered] of SECTIONS){
-    const items=data.items.filter(i=>i.section===sec&&!i.done).sort((a,b)=>a.position-b.position);
+    const items=openIn(sec);
     const h2=el("h2",sec==="commitments"?"fc":null,name+" ");h2.appendChild(el("span","cnt","("+items.length+")"));main.appendChild(h2);
     if(SECSUB[sec])main.appendChild(el("div","secsub",SECSUB[sec]));
     const ul=el("ul",sec==="commitments"?"fc":null);
@@ -190,7 +284,9 @@ function render(){
       if(it.detail)body.appendChild(el("div","det",it.detail));
       const l=linkEl(it);if(l)body.appendChild(l);
       const hint=el("div","det ck","Checked, not submitted yet (saved)");hint.hidden=!on;body.appendChild(hint);
-      li.appendChild(body);ul.appendChild(li);
+      li.appendChild(body);
+      if(items.length>1)li.appendChild(moveBox(sec,it,idx,items.length));
+      ul.appendChild(li);
     });
     main.appendChild(ul);
   }
@@ -226,6 +322,7 @@ async function load(){
   if(!token){setStatus("This link is missing its access key. Use the link Suzie sent.","err");return}
   try{
     const j=await fetchToday();
+    if(mvPending()&&data)return;
     const changed=!data||data.date!==j.date;
     if(changed)seenIds=null;
     const newSet=refreshing&&(j.version!==baseVersion||changed);
@@ -242,6 +339,7 @@ async function pollOnce(){
   if(!refreshing)return;
   try{
     const j=await fetchToday();
+    if(mvPending()){pollTimer=setTimeout(pollOnce,FAST);return}
     if(j.version!==baseVersion||j.date!==data.date){
       if(j.date!==data.date)seenIds=null;
       data=j;restore(data.date);resync();render();
@@ -262,6 +360,7 @@ function startIdle(){clearInterval(idleTimer);idleTimer=setInterval(()=>{if(docu
 btn.addEventListener("click",async()=>{
   if(!data||!dirty())return;
   btn.disabled=true;setStatus("Sending...");
+  await flushMoves();
   const checked=tickedIds(),unchecked=Object.keys(pending).filter(k=>pending[k]===false);
   try{
     const r=await fetch(API,{method:"POST",cache:"no-store",headers:{"x-brief-token":token,"content-type":"application/json"},
@@ -276,6 +375,7 @@ btn.addEventListener("click",async()=>{
   }catch(e){btn.disabled=!dirty();setStatus("Didn't send ("+e.message+"). Your checks are saved, try again.","err")}
 });
 note.addEventListener("input",()=>{save();if(data)btn.disabled=!dirty()});
+window.addEventListener("pagehide",()=>{flushMoves()});
 function onFocus(){if(document.visibilityState!=="visible")return;if(view()==="history"){loadHistory();return}if(refreshing){clearTimeout(pollTimer);pollOnce()}else if(data)load()}
 document.addEventListener("visibilitychange",onFocus);window.addEventListener("focus",onFocus);
 /* ---------- history ---------- */
