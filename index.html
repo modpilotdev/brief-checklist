@@ -16,6 +16,9 @@ body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 -apple-system,
 .wrap{max-width:760px;margin:0 auto;padding:0 14px 40px}
 header{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 0 10px;border-bottom:1px solid var(--line);margin-bottom:8px}
 .hrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+a.home{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;text-decoration:none;color:var(--fg);font-size:12.5px;font-weight:700;letter-spacing:.04em;padding:3px 8px 3px 3px;border:1px solid var(--line);border-radius:8px;background:var(--card);line-height:1}
+a.home:hover,a.home:focus-visible{border-color:var(--accent);color:var(--accent);outline:none}
+a.home img{width:24px;height:24px;border-radius:6px;object-fit:cover;display:block;flex:0 0 auto}
 h1{font-size:22px;margin:0;flex:1 1 auto}
 button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:9px 18px;background:var(--accent);color:#fff;cursor:pointer}
 button:disabled{opacity:.45;cursor:default}
@@ -118,7 +121,7 @@ button.undo:not(:disabled){border-color:var(--accent)}
 .movenote b{color:var(--fg);font-weight:600}
 li.moved{animation:mvfl 1.6s ease-out}
 @keyframes mvfl{0%{background:color-mix(in srgb,var(--accent) 26%,transparent)}100%{background:transparent}}
-@media (max-width:480px){button.undo{padding:7px 9px;font-size:14px}.hrow{gap:6px;flex-wrap:nowrap}h1{font-size:16px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#submit{padding:8px 12px}}
+@media (max-width:480px){button.undo{padding:7px 9px;font-size:14px}.hrow{gap:6px;flex-wrap:nowrap}h1{font-size:16px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#submit{padding:8px 12px}a.home{padding:3px 7px 3px 3px;gap:5px;font-size:12px}a.home img{width:22px;height:22px;border-radius:5px}}
 @media (max-width:480px){li{gap:9px;padding:11px 10px}.mv{grid-template-columns:repeat(2,32px);gap:4px;margin-left:0}.mv button{width:32px;height:32px}}
 @media (max-width:480px){h1{font-size:19px}.day{min-height:34px;font-size:13px}}
 </style>
@@ -126,7 +129,7 @@ li.moved{animation:mvfl 1.6s ease-out}
 <body>
 <div class="wrap">
 <header>
-  <div class="hrow"><h1 id="title">Daily Brief</h1><button id="undo" class="ghost undo" disabled title="Undo the last sort move" aria-label="Undo the last sort move">&#8630; Undo</button><button id="submit" disabled>Submit</button></div>
+  <div class="hrow"><a class="home" href="https://bbb.apps.grok.bot" title="Return to The Big Board Boss" aria-label="Return to The Big Board Boss"><img src="bbb-icon.png" alt="" width="24" height="24"><span>BBB</span></a><h1 id="title">Daily Brief</h1><button id="undo" class="ghost undo" disabled title="Undo the last sort move" aria-label="Undo the last sort move">&#8630; Undo</button><button id="submit" disabled>Submit</button></div>
   <div id="moveNote" class="movenote" aria-live="polite"></div>
   <nav class="tabs"><a id="tabToday" href="#">Today</a><a id="tabHist" href="#">History</a></nav>
   <div id="status" class="status">Loading...</div>
